@@ -5,6 +5,7 @@
     "dev": "vite",
     "build": "vite build",
     "print-check": "node scripts/print-check.mjs",
+    "mobile-check": "node scripts/mobile-check.mjs",
     "test": "node --max-old-space-size=1536 node_modules/vitest/vitest.mjs run --reporter=dot"
   },
   "dependencies": {

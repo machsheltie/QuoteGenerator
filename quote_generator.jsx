@@ -420,6 +420,58 @@ ${body}
 </body></html>`;
 };
 
+// ─── PREVIEW THAT FITS ITS CONTAINER ───
+// The quote page is a fixed 8.5in (816px) wide. On a narrow screen it is scaled
+// down to the container's width with a transform, and the wrapper's height
+// follows the scaled height so nothing is clipped. The resize observer is
+// injectable so tests can drive it.
+export const QUOTE_PAGE_WIDTH_PX = 816;
+
+export const ScaledPreview = ({
+  children,
+  naturalWidth = QUOTE_PAGE_WIDTH_PX,
+  ResizeObserverImpl = typeof ResizeObserver === "undefined" ? undefined : ResizeObserver,
+}) => {
+  const fitRef = useRef(null);
+  const innerRef = useRef(null);
+  const [containerWidth, setContainerWidth] = useState(naturalWidth);
+  const [naturalHeight, setNaturalHeight] = useState(0);
+
+  useEffect(() => {
+    const fit = fitRef.current;
+    const inner = innerRef.current;
+    if (!fit || !inner) return undefined;
+    setContainerWidth(fit.clientWidth || naturalWidth);
+    setNaturalHeight(inner.offsetHeight);
+    if (!ResizeObserverImpl) return undefined;
+    const observer = new ResizeObserverImpl((entries) => {
+      const width = entries[0]?.contentRect?.width;
+      if (width > 0) setContainerWidth(width);
+      setNaturalHeight(inner.offsetHeight);
+    });
+    observer.observe(fit);
+    observer.observe(inner);
+    return () => observer.disconnect();
+  }, [ResizeObserverImpl, naturalWidth]);
+
+  const scale = Math.min(1, containerWidth / naturalWidth);
+  return (
+    <div
+      ref={fitRef}
+      data-testid="preview-fit"
+      style={{ width: "100%", overflow: "hidden", height: naturalHeight ? naturalHeight * scale : undefined }}
+    >
+      <div
+        ref={innerRef}
+        data-testid="preview-scaled"
+        style={{ width: naturalWidth, transform: `scale(${scale})`, transformOrigin: "top left" }}
+      >
+        {children}
+      </div>
+    </div>
+  );
+};
+
 // ─── MAIN APP ───
 const QuoteGenerator = ({ storage: storageProp } = {}) => {
   const [storage] = useState(() => storageProp ?? browserStorage());
@@ -457,6 +509,8 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
   // qty and unitPrice stay raw strings; quoteMath.js parses them when computing.
   const [items, setItems] = useState(initial.items);
   const [showPreview, setShowPreview] = useState(false);
+  // Shown when the browser blocks the PDF window and the page prints instead.
+  const [popupBlocked, setPopupBlocked] = useState(false);
   const [history, setHistory] = useState(() => listHistory(storage));
   const printRef = useRef();
 
@@ -566,9 +620,14 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
     const url = URL.createObjectURL(blob);
     const printWindow = window.open(url, '_blank');
     if (printWindow) {
+      setPopupBlocked(false);
       printWindow.addEventListener('afterprint', () => URL.revokeObjectURL(url));
     } else {
+      // Popup blocked: say so, and print this page instead. The editor is
+      // hidden by the @media print rules, so only the quote prints.
+      setPopupBlocked(true);
       setTimeout(() => URL.revokeObjectURL(url), 60000);
+      window.print();
     }
     setShowPreview(true);
   };
@@ -685,6 +744,12 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
           html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #ffffff !important; }
         }
         .print-only { display: none; }
+        /* On a wide screen the preview card breaks out of the 720px editor
+           column so the 816px quote page shows at full size. Narrower screens
+           keep the card at the column width and scale the quote to fit. */
+        @media (min-width: 882px) {
+          .quote-preview-card { width: 818px; margin-left: calc((100% - 818px) / 2); }
+        }
         
         @import url('https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&display=swap');
         
@@ -1040,6 +1105,24 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
               SAVE AS PDF
             </button>
           </div>
+          {popupBlocked && (
+            <div
+              role="alert"
+              style={{
+                margin: "0 0 16px",
+                padding: "12px 16px",
+                borderRadius: 8,
+                background: "#fff4e5",
+                border: "1px solid #e0a040",
+                color: "#6b3e00",
+                fontSize: 14,
+                lineHeight: 1.4,
+              }}
+            >
+              Your browser blocked the PDF window, so the quote is printing from this page instead. In the print
+              window, choose Save as PDF as the destination. To skip this step, allow pop-ups for this site.
+            </div>
+          )}
           {!canPrint && (
             <div
               id="print-blocked-reason"
@@ -1103,6 +1186,7 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
           {showPreview && (
             <div
               data-testid="quote-preview"
+              className="quote-preview-card"
               style={{
                 marginBottom: 40,
                 boxShadow: "0 4px 24px rgba(0,0,0,0.12)",
@@ -1116,9 +1200,9 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
                   QUOTE PREVIEW
                 </span>
               </div>
-              <div style={{ zoom: 0.84 }}>
+              <ScaledPreview>
                 <PrintableQuote quoteData={quoteData} lines={lines} totalCents={totalCents} />
-              </div>
+              </ScaledPreview>
             </div>
           )}
         </div>
