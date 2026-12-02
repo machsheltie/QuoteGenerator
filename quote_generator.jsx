@@ -1,4 +1,12 @@
 import React, { useState, useRef } from "react";
+import {
+  formatMoney,
+  getValidLines,
+  getTotalCents,
+  getRowIssues,
+  clampMoneyInput,
+  clampQtyInput,
+} from "./quoteMath.js";
 
 const BRAND = {
   darkGreen: "#1B5E20",
@@ -35,16 +43,11 @@ const todayISO = () => {
   return new Date().toISOString().split("T")[0];
 };
 
-const formatMoney = (val) => {
-  const num = parseFloat(val);
-  if (isNaN(num)) return "$0.00";
-  return "$" + num.toFixed(2).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-};
+const newItem = () => ({ description: "", qty: "1", unitPrice: "" });
 
 // ─── PRINT QUOTE COMPONENT ───
-const PrintableQuote = ({ quoteData, items }) => {
-  const total = items.reduce((sum, item) => sum + item.qty * item.unitPrice, 0);
-
+// `lines` and `totalCents` come from getValidLines/getTotalCents (quoteMath.js).
+const PrintableQuote = ({ quoteData, lines, totalCents }) => {
   return (
     <div
       style={{
@@ -180,9 +183,9 @@ const PrintableQuote = ({ quoteData, items }) => {
           </tr>
         </thead>
         <tbody>
-          {items.map((item, i) => (
+          {lines.map((item, i) => (
             <tr
-              key={i}
+              key={item.index}
               style={{
                 background: i % 2 === 0 ? "#f5f9f5" : BRAND.white,
                 borderBottom: `1px solid ${BRAND.lightGray}`,
@@ -191,7 +194,7 @@ const PrintableQuote = ({ quoteData, items }) => {
               <td style={{ padding: "10px 12px", fontSize: 12 }}>{item.description}</td>
               <td style={{ padding: "10px 12px", fontSize: 12, textAlign: "center" }}>{item.qty}</td>
               <td style={{ padding: "10px 12px", fontSize: 12, textAlign: "center" }}>
-                {formatMoney(item.unitPrice)}
+                {formatMoney(item.unitCents)}
               </td>
               <td
                 style={{
@@ -201,7 +204,7 @@ const PrintableQuote = ({ quoteData, items }) => {
                   fontWeight: 700,
                 }}
               >
-                {formatMoney(item.qty * item.unitPrice)}
+                {formatMoney(item.lineCents)}
               </td>
             </tr>
           ))}
@@ -235,13 +238,14 @@ const PrintableQuote = ({ quoteData, items }) => {
               TOTAL
             </span>
             <span
+              data-testid="quote-total"
               style={{
                 fontSize: 18,
                 fontWeight: 800,
                 color: BRAND.darkGreen,
               }}
             >
-              {formatMoney(total)}
+              {formatMoney(totalCents)}
             </span>
           </div>
         </div>
@@ -310,14 +314,13 @@ const QuoteGenerator = () => {
   const [notes, setNotes] = useState(
     "• Additional charges may apply if unforeseen conditions or additional materials are needed."
   );
-  const [items, setItems] = useState([
-    { description: "", qty: 1, unitPrice: 0 },
-  ]);
+  // qty and unitPrice stay raw strings; quoteMath.js parses them when computing.
+  const [items, setItems] = useState([newItem()]);
   const [showPreview, setShowPreview] = useState(false);
   const printRef = useRef();
 
   const addItem = () => {
-    setItems([...items, { description: "", qty: 1, unitPrice: 0 }]);
+    setItems([...items, newItem()]);
   };
 
   const removeItem = (index) => {
@@ -327,16 +330,13 @@ const QuoteGenerator = () => {
   };
 
   const updateItem = (index, field, value) => {
-    const updated = [...items];
-    if (field === "qty" || field === "unitPrice") {
-      updated[index][field] = value === "" ? "" : parseFloat(value) || 0;
-    } else {
-      updated[index][field] = value;
-    }
-    setItems(updated);
+    setItems(items.map((item, i) => (i === index ? { ...item, [field]: value } : item)));
   };
 
-  const total = items.reduce((sum, item) => sum + (item.qty || 0) * (item.unitPrice || 0), 0);
+  // The one list the editor total, the preview and the printed page all use.
+  const lines = getValidLines(items);
+  const totalCents = getTotalCents(lines);
+  const canPrint = lines.length > 0;
 
   const quoteData = {
     customerName,
@@ -351,15 +351,14 @@ const QuoteGenerator = () => {
   };
 
   const handlePrint = () => {
-    const filteredItems = items.filter((i) => i.description);
-    const tot = filteredItems.reduce((sum, item) => sum + (item.qty || 0) * (item.unitPrice || 0), 0);
-    
-    const rowsHtml = filteredItems.map((item, i) => `
+    if (!canPrint) return;
+
+    const rowsHtml = lines.map((item, i) => `
       <tr style="background: ${i % 2 === 0 ? '#f5f9f5' : '#ffffff'}; border-bottom: 1px solid #e0e0e0;">
         <td style="padding: 10px 12px; font-size: 12px;">${item.description}</td>
         <td style="padding: 10px 12px; font-size: 12px; text-align: center;">${item.qty}</td>
-        <td style="padding: 10px 12px; font-size: 12px; text-align: center;">${formatMoney(item.unitPrice)}</td>
-        <td style="padding: 10px 12px; font-size: 12px; text-align: right; font-weight: 700;">${formatMoney(item.qty * item.unitPrice)}</td>
+        <td style="padding: 10px 12px; font-size: 12px; text-align: center;">${formatMoney(item.unitCents)}</td>
+        <td style="padding: 10px 12px; font-size: 12px; text-align: right; font-weight: 700;">${formatMoney(item.lineCents)}</td>
       </tr>
     `).join('');
 
@@ -416,7 +415,7 @@ const QuoteGenerator = () => {
       <div style="height: 2px; background: #1B5E20; margin-bottom: 12px;"></div>
       <div style="display: flex; justify-content: space-between; align-items: center;">
         <span style="font-size: 18px; font-weight: 800; color: #1B5E20;">TOTAL</span>
-        <span style="font-size: 18px; font-weight: 800; color: #1B5E20;">${formatMoney(tot)}</span>
+        <span style="font-size: 18px; font-weight: 800; color: #1B5E20;">${formatMoney(totalCents)}</span>
       </div>
     </div>
   </div>
@@ -444,7 +443,7 @@ const QuoteGenerator = () => {
     setQuoteDate(todayISO());
     setQuoteNumber(generateQuoteNumber());
     setNotes("• Additional charges may apply if unforeseen conditions or additional materials are needed.");
-    setItems([{ description: "", qty: 1, unitPrice: 0 }]);
+    setItems([newItem()]);
     setShowPreview(false);
   };
 
@@ -520,8 +519,8 @@ const QuoteGenerator = () => {
       `}</style>
 
       {/* Print version */}
-      <div className="print-only" ref={printRef}>
-        <PrintableQuote quoteData={quoteData} items={items.filter((i) => i.description)} />
+      <div className="print-only" ref={printRef} data-testid="print-only">
+        <PrintableQuote quoteData={quoteData} lines={lines} totalCents={totalCents} />
       </div>
 
       {/* Editor */}
@@ -674,71 +673,90 @@ const QuoteGenerator = () => {
               </button>
             </div>
 
-            {items.map((item, i) => (
-              <div
-                key={i}
-                style={{
-                  display: "grid",
-                  gridTemplateColumns: "1fr 70px 100px 40px",
-                  gap: 8,
-                  marginBottom: 8,
-                  alignItems: "end",
-                }}
-              >
-                <div>
-                  {i === 0 && <label style={{ ...labelStyle, fontSize: 10 }}>Description</label>}
-                  <input
-                    type="text"
-                    placeholder="Service description"
-                    value={item.description}
-                    onChange={(e) => updateItem(i, "description", e.target.value)}
-                    style={{ ...inputStyle, padding: "8px 12px", fontSize: 13 }}
-                  />
-                </div>
-                <div>
-                  {i === 0 && <label style={{ ...labelStyle, fontSize: 10 }}>Qty</label>}
-                  <input
-                    type="number"
-                    min="1"
-                    value={item.qty}
-                    onChange={(e) => updateItem(i, "qty", e.target.value)}
-                    style={{ ...inputStyle, padding: "8px 12px", fontSize: 13, textAlign: "center" }}
-                  />
-                </div>
-                <div>
-                  {i === 0 && <label style={{ ...labelStyle, fontSize: 10 }}>Unit Price</label>}
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    placeholder="0.00"
-                    value={item.unitPrice || ""}
-                    onChange={(e) => updateItem(i, "unitPrice", e.target.value)}
-                    style={{ ...inputStyle, padding: "8px 12px", fontSize: 13, textAlign: "center" }}
-                  />
-                </div>
-                <div>
-                  {i === 0 && <label style={{ ...labelStyle, fontSize: 10 }}>&nbsp;</label>}
-                  <button
-                    onClick={() => removeItem(i)}
+            {items.map((item, i) => {
+              const issues = getRowIssues(item);
+              const errorStyle = { borderColor: "#c62828" };
+              const noteStyle = { fontSize: 11, marginTop: 4, color: "#c62828" };
+              return (
+                <div key={i} style={{ marginBottom: 8 }}>
+                  <div
                     style={{
-                      width: "100%",
-                      padding: "8px 0",
-                      background: items.length > 1 ? "#ffebee" : "#f5f5f5",
-                      color: items.length > 1 ? "#c62828" : "#ccc",
-                      border: "none",
-                      borderRadius: 8,
-                      fontSize: 16,
-                      cursor: items.length > 1 ? "pointer" : "default",
-                      fontWeight: 700,
+                      display: "grid",
+                      gridTemplateColumns: "1fr 70px 100px 40px",
+                      gap: 8,
+                      alignItems: "end",
                     }}
-                    disabled={items.length <= 1}
                   >
-                    ×
-                  </button>
+                    <div>
+                      {i === 0 && <label style={{ ...labelStyle, fontSize: 10 }}>Description</label>}
+                      <input
+                        type="text"
+                        placeholder="Service description"
+                        aria-label={`Description, line ${i + 1}`}
+                        value={item.description}
+                        onChange={(e) => updateItem(i, "description", e.target.value)}
+                        style={{ ...inputStyle, padding: "8px 12px", fontSize: 13, ...(issues.warning ? { borderColor: "#c77700" } : null) }}
+                      />
+                    </div>
+                    <div>
+                      {i === 0 && <label style={{ ...labelStyle, fontSize: 10 }}>Qty</label>}
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        aria-label={`Quantity, line ${i + 1}`}
+                        aria-invalid={issues.qty ? true : undefined}
+                        value={item.qty}
+                        onChange={(e) => updateItem(i, "qty", e.target.value)}
+                        onBlur={(e) => updateItem(i, "qty", clampQtyInput(e.target.value))}
+                        style={{ ...inputStyle, padding: "8px 12px", fontSize: 13, textAlign: "center", ...(issues.qty ? errorStyle : null) }}
+                      />
+                    </div>
+                    <div>
+                      {i === 0 && <label style={{ ...labelStyle, fontSize: 10 }}>Unit Price</label>}
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        placeholder="0.00"
+                        aria-label={`Unit price, line ${i + 1}`}
+                        aria-invalid={issues.price ? true : undefined}
+                        value={item.unitPrice}
+                        onChange={(e) => updateItem(i, "unitPrice", e.target.value)}
+                        onBlur={(e) => updateItem(i, "unitPrice", clampMoneyInput(e.target.value))}
+                        style={{ ...inputStyle, padding: "8px 12px", fontSize: 13, textAlign: "center", ...(issues.price ? errorStyle : null) }}
+                      />
+                    </div>
+                    <div>
+                      {i === 0 && <label style={{ ...labelStyle, fontSize: 10 }}>&nbsp;</label>}
+                      <button
+                        onClick={() => removeItem(i)}
+                        aria-label={`Remove line ${i + 1}`}
+                        style={{
+                          width: "100%",
+                          padding: "8px 0",
+                          background: items.length > 1 ? "#ffebee" : "#f5f5f5",
+                          color: items.length > 1 ? "#c62828" : "#ccc",
+                          border: "none",
+                          borderRadius: 8,
+                          fontSize: 16,
+                          cursor: items.length > 1 ? "pointer" : "default",
+                          fontWeight: 700,
+                        }}
+                        disabled={items.length <= 1}
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                  {(issues.qty || issues.price || issues.warning) && (
+                    <div role="alert">
+                      {issues.warning && <div style={{ ...noteStyle, color: "#8a4b00" }}>{issues.warning}</div>}
+                      {issues.qty && <div style={noteStyle}>{issues.qty}</div>}
+                      {issues.price && <div style={noteStyle}>{issues.price}</div>}
+                    </div>
+                  )}
                 </div>
-              </div>
-            ))}
+              );
+            })}
 
             {/* Running Total */}
             <div
@@ -753,8 +771,8 @@ const QuoteGenerator = () => {
               }}
             >
               <span style={{ fontSize: 16, fontWeight: 800, color: BRAND.darkGreen }}>TOTAL</span>
-              <span style={{ fontSize: 20, fontWeight: 800, color: BRAND.darkGreen }}>
-                {formatMoney(total)}
+              <span data-testid="editor-total" style={{ fontSize: 20, fontWeight: 800, color: BRAND.darkGreen }}>
+                {formatMoney(totalCents)}
               </span>
             </div>
           </div>
@@ -787,21 +805,36 @@ const QuoteGenerator = () => {
           </div>
 
           {/* Action Buttons */}
-          <div style={{ display: "flex", gap: 12, justifyContent: "center", paddingBottom: 40 }}>
+          <div style={{ display: "flex", gap: 12, justifyContent: "center", paddingBottom: canPrint ? 40 : 12 }}>
             <button
               onClick={() => setShowPreview(!showPreview)}
               style={btnSecondary}
             >
               {showPreview ? "HIDE PREVIEW" : "PREVIEW"}
             </button>
-            <button onClick={handlePrint} style={btnPrimary}>
+            <button
+              onClick={handlePrint}
+              disabled={!canPrint}
+              aria-describedby={canPrint ? undefined : "print-blocked-reason"}
+              style={canPrint ? btnPrimary : { ...btnPrimary, opacity: 0.45, cursor: "not-allowed" }}
+            >
               SAVE AS PDF
             </button>
           </div>
+          {!canPrint && (
+            <div
+              id="print-blocked-reason"
+              data-testid="print-blocked-reason"
+              style={{ textAlign: "center", paddingBottom: 40, fontSize: 13, color: "#8a4b00" }}
+            >
+              Add at least one line with a description, a quantity above 0 and a price before saving the PDF.
+            </div>
+          )}
 
           {/* Preview */}
           {showPreview && (
             <div
+              data-testid="quote-preview"
               style={{
                 marginBottom: 40,
                 boxShadow: "0 4px 24px rgba(0,0,0,0.12)",
@@ -816,7 +849,7 @@ const QuoteGenerator = () => {
                 </span>
               </div>
               <div style={{ zoom: 0.84 }}>
-                <PrintableQuote quoteData={quoteData} items={items.filter((i) => i.description)} />
+                <PrintableQuote quoteData={quoteData} lines={lines} totalCents={totalCents} />
               </div>
             </div>
           )}
