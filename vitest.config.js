@@ -7,6 +7,7 @@ export default defineConfig({
   plugins: [react()],
   test: {
     include: ["*.test.{js,jsx}"],
+    setupFiles: ["./vitest.setup.js"],
     pool: "forks",
     maxWorkers: 2,
     poolOptions: { forks: { maxForks: 2, minForks: 1 } },

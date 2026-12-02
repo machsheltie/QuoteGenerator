@@ -22,6 +22,8 @@ Key handlers:
 - `handleNew` — resets all state for a new quote
 - `addItem` / `removeItem` / `updateItem` — manage the line items array
 
+**`quoteStore.js`** (no React) — Quote numbers (`ALC-<year>-001, 002, ...`, one counter per year), the autosaved draft and the history of the last 50 printed quotes, all in `localStorage` under `alc-quote:`. Storage is injected, and every function survives storage that throws (values then live in memory for the session). A number is reserved when a quote is printed, not when the page loads. `QuoteGenerator` takes an optional `storage` prop for tests.
+
 ## Styling
 
 All styles are inline objects defined at the top of `QuoteGenerator` (`inputStyle`, `labelStyle`, `btnPrimary`, `btnSecondary`). The `BRAND` constant (line 3) holds the full color palette. No Tailwind or CSS files.

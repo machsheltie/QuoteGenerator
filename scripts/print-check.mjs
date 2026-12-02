@@ -151,6 +151,16 @@ const PDF_OPTS = { preferCSSPageSize: true, printBackground: false };
 
 async function printPdf(context, baseUrl, pathName, n) {
   const page = await context.newPage();
+  // The app autosaves its draft (alc-93k) and every page here shares one
+  // browser context, so start each scenario from an empty localStorage, as a
+  // first visit would.
+  await page.addInitScript(() => {
+    try {
+      localStorage.clear();
+    } catch {
+      /* storage blocked: nothing to clear */
+    }
+  });
   await page.goto(baseUrl);
   await fillQuote(page, n);
   let buf;
