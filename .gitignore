@@ -1,2 +1,5 @@
 node_modules/
 dist/
+
+# Claude worktrees (credential audit 2026-12-02, Stacey q47)
+.claude/worktrees/
