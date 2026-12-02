@@ -4,6 +4,7 @@ import {
   todayLouisvilleISO,
   isoDateOrToday,
   formatDateOnly,
+  addDays,
 } from "./dates.js";
 
 // Pin the clock for every test. Only Date is faked, so timers keep working.
@@ -84,5 +85,18 @@ describe("formatDateOnly (alc-u3a)", () => {
     expect(formatDateOnly("")).not.toMatch(/Invalid/);
     expect(formatDateOnly("garbage")).not.toMatch(/Invalid/);
     expect(formatDateOnly("")).toBe("December 1, 2026");
+  });
+});
+
+describe("addDays (alc-7h9)", () => {
+  it("adds days to a YYYY-MM-DD string across month, year and leap-day boundaries", () => {
+    expect(addDays("2026-12-02", 30)).toBe("2027-01-01");
+    expect(addDays("2026-01-31", 30)).toBe("2026-03-02");
+    expect(addDays("2028-02-01", 30)).toBe("2028-03-02");
+  });
+
+  it("returns an empty string for an empty or malformed date", () => {
+    expect(addDays("", 30)).toBe("");
+    expect(addDays("2026-13-45", 30)).toBe("");
   });
 });

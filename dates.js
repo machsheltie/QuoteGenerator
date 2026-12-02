@@ -49,3 +49,11 @@ export const formatDateOnly = (value, now = new Date()) => {
   // Noon UTC keeps the day stable; the UTC formatter never shifts it.
   return longFormat.format(new Date(Date.UTC(y, mo - 1, d, 12)));
 };
+
+// "2026-12-02" + 30 -> "2027-01-01". Works on the calendar date alone (UTC
+// arithmetic, no timezone shift). An empty or malformed date gives "".
+export const addDays = (value, days) => {
+  if (!isValidISODate(value)) return "";
+  const [y, mo, d] = value.split("-").map(Number);
+  return new Date(Date.UTC(y, mo - 1, d + days)).toISOString().slice(0, 10);
+};

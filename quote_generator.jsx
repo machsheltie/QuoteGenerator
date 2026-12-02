@@ -8,7 +8,7 @@ import {
   clampMoneyInput,
   clampQtyInput,
 } from "./quoteMath.js";
-import { todayLouisvilleISO, isoDateOrToday, formatDateOnly } from "./dates.js";
+import { todayLouisvilleISO, isoDateOrToday, formatDateOnly, addDays, isValidISODate } from "./dates.js";
 import {
   loadDraft,
   saveDraft,
@@ -44,7 +44,21 @@ const DEFAULT_NOTES =
 
 // The fields that make up a quote. They are what the draft and the history
 // store, and what "is this the same quote?" compares.
-const QUOTE_FIELDS = ["quoteNumber", "customerName", "customerAddress", "quoteDate", "notes", "items"];
+// Desk answer q40 (alc-7h9): a quote holds for 30 days, with this terms line
+// word for word.
+const VALID_DAYS = 30;
+const DEFAULT_TERMS = "This quote is valid through the date shown. Prices may change after that date.";
+
+const QUOTE_FIELDS = [
+  "quoteNumber",
+  "customerName",
+  "customerAddress",
+  "quoteDate",
+  "validThrough",
+  "notes",
+  "terms",
+  "items",
+];
 const sameQuote = (a, b) =>
   JSON.stringify(QUOTE_FIELDS.map((k) => a[k])) === JSON.stringify(QUOTE_FIELDS.map((k) => b[k]));
 
@@ -54,6 +68,7 @@ const hasContent = (q) =>
   q.customerName.trim() !== "" ||
   q.customerAddress.trim() !== "" ||
   (q.notes.trim() !== "" && q.notes !== DEFAULT_NOTES) ||
+  (q.terms.trim() !== "" && q.terms !== DEFAULT_TERMS) ||
   q.items.length > 1 ||
   q.items.some((i) => i.description.trim() !== "" || i.unitPrice.trim() !== "" || i.qty !== "1");
 
@@ -70,6 +85,22 @@ const browserStorage = () => {
 
 // Today's date in America/Louisville as YYYY-MM-DD (alc-u3a; see dates.js).
 const todayISO = () => todayLouisvilleISO();
+
+const defaultValidThrough = (quoteDate) => addDays(quoteDate, VALID_DAYS);
+
+// The valid-through fields for a saved quote. A quote saved before alc-7h9 has
+// none, so it gets the 30-day default. A saved empty string means the user
+// cleared it on purpose and stays empty.
+const restoredValidThrough = (q) => {
+  const date = q?.quoteDate || todayISO();
+  if (typeof q?.validThrough === "string") {
+    return {
+      validThrough: q.validThrough,
+      validThroughEdited: q.validThrough !== defaultValidThrough(date),
+    };
+  }
+  return { validThrough: defaultValidThrough(date), validThroughEdited: false };
+};
 
 const newItem = () => ({ description: "", qty: "1", unitPrice: "" });
 
@@ -144,6 +175,11 @@ export const PrintableQuote = ({ quoteData, lines, totalCents }) => {
           <div style={{ fontSize: 12, color: BRAND.medGray, marginTop: 2 }}>
             {quoteData.dateFormatted}
           </div>
+          {quoteData.validThroughFormatted && (
+            <div style={{ fontSize: 12, color: BRAND.medGray, marginTop: 2 }}>
+              Valid through {quoteData.validThroughFormatted}
+            </div>
+          )}
         </div>
       </div>
 
@@ -306,6 +342,26 @@ export const PrintableQuote = ({ quoteData, lines, totalCents }) => {
         </div>
       )}
 
+      {/* Terms */}
+      {quoteData.terms && (
+        <div style={{ marginBottom: 24 }}>
+          <div
+            style={{
+              fontSize: 10,
+              fontWeight: 700,
+              color: BRAND.darkGreen,
+              letterSpacing: 2,
+              marginBottom: 6,
+            }}
+          >
+            TERMS
+          </div>
+          <div style={{ fontSize: 11, color: BRAND.darkGray, lineHeight: 1.6, whiteSpace: "pre-wrap" }}>
+            {quoteData.terms}
+          </div>
+        </div>
+      )}
+
       {/* Footer */}
       <div
         style={{
@@ -377,6 +433,8 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
       customerAddress: draft?.customerAddress ?? "",
       quoteDate: draft?.quoteDate || todayISO(),
       notes: draft ? draft.notes : DEFAULT_NOTES,
+      terms: typeof draft?.terms === "string" ? draft.terms : DEFAULT_TERMS,
+      ...restoredValidThrough(draft),
       items: draft && draft.items.length > 0 ? draft.items : [newItem()],
     };
   });
@@ -388,6 +446,14 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
   // handed out again. An editable or merely suggested number is not reserved.
   const [numberReserved, setNumberReserved] = useState(initial.numberReserved);
   const [notes, setNotes] = useState(initial.notes);
+  const [terms, setTerms] = useState(initial.terms);
+  // Follows the quote date (+30 days) until the user types in it or clears it.
+  const [validThrough, setValidThrough] = useState(initial.validThrough);
+  const [validThroughEdited, setValidThroughEdited] = useState(initial.validThroughEdited);
+  const changeQuoteDate = (value) => {
+    setQuoteDate(value);
+    if (!validThroughEdited && isValidISODate(value)) setValidThrough(defaultValidThrough(value));
+  };
   // qty and unitPrice stay raw strings; quoteMath.js parses them when computing.
   const [items, setItems] = useState(initial.items);
   const [showPreview, setShowPreview] = useState(false);
@@ -410,8 +476,8 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
 
   // What gets autosaved and stored in history.
   const snapshot = useMemo(
-    () => ({ quoteNumber, numberReserved, customerName, customerAddress, quoteDate, notes, items }),
-    [quoteNumber, numberReserved, customerName, customerAddress, quoteDate, notes, items]
+    () => ({ quoteNumber, numberReserved, customerName, customerAddress, quoteDate, validThrough, notes, terms, items }),
+    [quoteNumber, numberReserved, customerName, customerAddress, quoteDate, validThrough, notes, terms, items]
   );
 
   // ─── Autosave ───
@@ -463,7 +529,9 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
     customerAddress,
     quoteNumber,
     dateFormatted: formatDateOnly(quoteDate),
+    validThroughFormatted: isValidISODate(validThrough) ? formatDateOnly(validThrough) : "",
     notes,
+    terms,
   };
 
   const handlePrint = () => {
@@ -521,10 +589,14 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
     clearDraft(storage);
     setCustomerName("");
     setCustomerAddress("");
-    setQuoteDate(todayISO());
+    const today = todayISO();
+    setQuoteDate(today);
+    setValidThrough(defaultValidThrough(today));
+    setValidThroughEdited(false);
     setQuoteNumber(peekQuoteNumber(storage, currentYear()));
     setNumberReserved(false);
     setNotes(DEFAULT_NOTES);
+    setTerms(DEFAULT_TERMS);
     setItems([newItem()]);
     setShowPreview(false);
   };
@@ -543,6 +615,10 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
     setQuoteNumber(q.quoteNumber);
     setNumberReserved(true);
     setNotes(q.notes);
+    setTerms(typeof q.terms === "string" ? q.terms : DEFAULT_TERMS);
+    const restored = restoredValidThrough(q);
+    setValidThrough(restored.validThrough);
+    setValidThroughEdited(restored.validThroughEdited);
     setItems(q.items.length > 0 ? q.items : [newItem()]);
     setShowPreview(false);
   };
@@ -701,8 +777,21 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
                 <input
                   type="date"
                   value={quoteDate}
-                  onChange={(e) => setQuoteDate(e.target.value)}
-                  onBlur={(e) => setQuoteDate(isoDateOrToday(e.target.value))}
+                  onChange={(e) => changeQuoteDate(e.target.value)}
+                  onBlur={(e) => changeQuoteDate(isoDateOrToday(e.target.value))}
+                  style={inputStyle}
+                />
+              </div>
+              <div>
+                <label htmlFor="valid-through" style={labelStyle}>Valid through</label>
+                <input
+                  id="valid-through"
+                  type="date"
+                  value={validThrough}
+                  onChange={(e) => {
+                    setValidThrough(e.target.value);
+                    setValidThroughEdited(true);
+                  }}
                   style={inputStyle}
                 />
               </div>
@@ -905,6 +994,32 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
                 resize: "vertical",
                 minHeight: 70,
               }}
+            />
+          </div>
+
+          {/* Terms Card */}
+          <div
+            style={{
+              background: BRAND.white,
+              borderRadius: 12,
+              padding: 24,
+              marginBottom: 24,
+              boxShadow: "0 1px 4px rgba(0,0,0,0.06)",
+              border: `1px solid ${BRAND.lightGray}`,
+            }}
+          >
+            <label
+              htmlFor="quote-terms"
+              style={{ display: "block", fontSize: 13, fontWeight: 700, color: BRAND.darkGreen, marginBottom: 12, letterSpacing: 1 }}
+            >
+              Terms
+            </label>
+            <textarea
+              id="quote-terms"
+              value={terms}
+              onChange={(e) => setTerms(e.target.value)}
+              rows={2}
+              style={{ ...inputStyle, resize: "vertical", minHeight: 50 }}
             />
           </div>
 
