@@ -8,6 +8,7 @@ import {
   clampMoneyInput,
   clampQtyInput,
 } from "./quoteMath.js";
+import { todayLouisvilleISO, isoDateOrToday, formatDateOnly } from "./dates.js";
 import {
   loadDraft,
   saveDraft,
@@ -67,17 +68,8 @@ const browserStorage = () => {
   }
 };
 
-const todayFormatted = () => {
-  return new Date().toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-};
-
-const todayISO = () => {
-  return new Date().toISOString().split("T")[0];
-};
+// Today's date in America/Louisville as YYYY-MM-DD (alc-u3a; see dates.js).
+const todayISO = () => todayLouisvilleISO();
 
 const newItem = () => ({ description: "", qty: "1", unitPrice: "" });
 
@@ -470,11 +462,7 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
     customerName,
     customerAddress,
     quoteNumber,
-    dateFormatted: new Date(quoteDate + "T12:00:00").toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-    }),
+    dateFormatted: formatDateOnly(quoteDate),
     notes,
   };
 
@@ -494,7 +482,15 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
     }
     setQuoteNumber(number);
     setNumberReserved(true);
-    setHistory(pushHistory(storage, { ...snapshot, quoteNumber: number, numberReserved: true, totalCents }));
+    setHistory(
+      pushHistory(storage, {
+        ...snapshot,
+        quoteDate: isoDateOrToday(quoteDate),
+        quoteNumber: number,
+        numberReserved: true,
+        totalCents,
+      })
+    );
 
     const html = buildPrintDocument({ ...quoteData, quoteNumber: number }, items);
 
@@ -706,6 +702,7 @@ const QuoteGenerator = ({ storage: storageProp } = {}) => {
                   type="date"
                   value={quoteDate}
                   onChange={(e) => setQuoteDate(e.target.value)}
+                  onBlur={(e) => setQuoteDate(isoDateOrToday(e.target.value))}
                   style={inputStyle}
                 />
               </div>

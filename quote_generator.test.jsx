@@ -148,3 +148,24 @@ describe("one source for the total (I2)", () => {
     expect(blobs).toHaveLength(0);
   });
 });
+
+describe("quote date (alc-u3a)", () => {
+  const dateInput = () => document.querySelector('input[type="date"]');
+
+  it("a cleared date falls back to today's Louisville date and never shows 'Invalid'", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-02T03:30:00Z")); // 10:30 pm EST on Dec 1
+      const user = userEvent.setup();
+      render(<QuoteGenerator />);
+      expect(dateInput().value).toBe("2026-12-01");
+      await user.clear(dateInput());
+      await user.tab();
+      expect(dateInput().value).toBe("2026-12-01");
+      expect(document.body.textContent).toContain("December 1, 2026");
+      expect(document.body.textContent).not.toContain("Invalid");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
