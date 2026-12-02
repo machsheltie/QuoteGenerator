@@ -3,7 +3,8 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "print-check": "node scripts/print-check.mjs"
   },
   "dependencies": {
     "react": "^18.3.1",
@@ -11,6 +12,8 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.1",
+    "pdfjs-dist": "^6.5.438",
+    "playwright": "^1.65.2",
     "vite": "^5.4.0"
   }
 }

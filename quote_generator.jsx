@@ -376,6 +376,7 @@ const QuoteGenerator = () => {
 <html><head><meta charset="utf-8"><title>Quote - ${quoteData.quoteNumber}</title>
 <style>
   @media print { body { margin: 0; } @page { margin: 0.5in; size: letter; } }
+  html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   body { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; color: #333; margin: 0; padding: 0; }
 </style></head><body>
 <div style="width: 8.5in; min-height: 11in; padding: 0.6in; box-sizing: border-box;">
@@ -506,6 +507,7 @@ const QuoteGenerator = () => {
           .print-only { display: block !important; }
           body { margin: 0; padding: 0; }
           @page { margin: 0; size: letter; }
+          html, body { -webkit-print-color-adjust: exact; print-color-adjust: exact; background: #ffffff !important; }
         }
         .print-only { display: none; }
         
